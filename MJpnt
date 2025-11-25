@@ -1,0 +1,154 @@
+// ==UserScript==
+// @name         Pinterest Pin /describe Helper (2 buttons)
+// @namespace    https://example.com/
+// @version      1.1.0
+// @description  Pinterest のピンページで画像URLを取得して /describe link:形式 or URLのみをコピー
+// @match        https://jp.pinterest.com/pin/*
+// @match        https://www.pinterest.jp/pin/*
+// @match        https://www.pinterest.com/pin/*
+// @run-at       document-idle
+// @grant        GM_addStyle
+// @grant        GM_setClipboard
+// ==/UserScript==
+
+(function () {
+  'use strict';
+
+  const $ = (sel, root = document) => root.querySelector(sel);
+
+  // --- UI追加 ---
+  GM_addStyle(`
+    .pin-desc-box {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      z-index: 999999;
+      display: grid;
+      gap: 8px;
+      padding: 12px;
+      background: rgba(25,25,25,.9);
+      color: #fff;
+      border-radius: 12px;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      box-shadow: 0 8px 20px rgba(0,0,0,.25);
+      max-width: 220px;
+    }
+    .pin-desc-box button {
+      all: unset;
+      display: inline-block;
+      padding: 8px 12px;
+      background: #e60023;
+      border-radius: 8px;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: center;
+    }
+    .pin-desc-box button + button {
+      margin-top: 4px;
+    }
+    .pin-desc-box button.secondary {
+      background: #555;
+    }
+    .pin-desc-box button:hover { filter: brightness(1.08); }
+    .pin-desc-box .note { font-size: 12px; opacity: .8; }
+
+    .pin-desc-toast {
+      position: fixed; right: 16px; bottom: 100px; z-index: 1000000;
+      background:#111; color:#fff; padding:10px 14px; border-radius:10px;
+      box-shadow:0 8px 20px rgba(0,0,0,.25); font-size:13px;
+      opacity:0; transform: translateY(10px); transition: .25s ease;
+    }
+    .pin-desc-toast.show { opacity:1; transform: translateY(0); }
+  `);
+
+  const box = document.createElement('div');
+  box.className = 'pin-desc-box';
+  box.innerHTML = `
+    <div style="font-weight:700">Pinterest 画像コピー</div>
+    <button id="pin-desc-copy-describe">このピンを /describe</button>
+    <button id="pin-desc-copy-url" class="secondary">画像URLだけコピー</button>
+    <div class="note">※メイン画像のURLを取得します</div>
+  `;
+  document.body.appendChild(box);
+
+  const toast = document.createElement('div');
+  toast.className = 'pin-desc-toast';
+  document.body.appendChild(toast);
+
+  function showToast(msg) {
+    toast.textContent = msg;
+    toast.classList.add('show');
+    clearTimeout(showToast._t);
+    toast._t = setTimeout(() => toast.classList.remove('show'), 1800);
+  }
+
+  // --- コア処理 ---
+  function getMainImageElement() {
+    // 固定クラス優先
+    let img = document.querySelector('img.iFOUS5');
+    if (img) return img;
+
+    // 保険：メインっぽい画像
+    img = document.querySelector('img[srcset][loading][fetchpriority="high"]');
+    if (img) return img;
+
+    return null;
+  }
+
+  function getLargestUrlFromImg(img) {
+    const srcset = img.getAttribute('srcset') || '';
+    if (srcset) {
+      const last = srcset
+        .split(',')
+        .map(s => s.trim().split(' ')[0])
+        .filter(Boolean)
+        .pop();
+      if (last) return last;
+    }
+    return img.src;
+  }
+
+  // 共通で URL を取得する関数
+  function getPinImageUrl() {
+    const img = getMainImageElement();
+    if (!img) {
+      showToast('画像が見つかりませんでした');
+      console.warn('[Pin Helper] main image not found');
+      return null;
+    }
+
+    const url = getLargestUrlFromImg(img);
+    if (!url) {
+      showToast('画像URLの取得に失敗しました');
+      console.warn('[Pin Helper] url not found from img', img);
+      return null;
+    }
+
+    return url;
+  }
+
+  // /describe link:URL をコピー
+  function copyDescribeCommand() {
+    const url = getPinImageUrl();
+    if (!url) return;
+
+    const cmd = `/describe link:${url}`;
+    GM_setClipboard(cmd, 'text');
+    showToast('コピー：/describe link:…');
+    console.log('[Pin Helper] Copied describe:', cmd);
+  }
+
+  // URLのみコピー
+  function copyUrlOnly() {
+    const url = getPinImageUrl();
+    if (!url) return;
+
+    GM_setClipboard(url, 'text');
+    showToast('コピー：画像URLのみ');
+    console.log('[Pin Helper] Copied URL:', url);
+  }
+
+  // クリック割当
+  $('#pin-desc-copy-describe')?.addEventListener('click', copyDescribeCommand);
+  $('#pin-desc-copy-url')?.addEventListener('click', copyUrlOnly);
+})();
