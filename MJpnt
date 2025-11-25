@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pinterest Pin /describe Helper (2 buttons)
 // @namespace    https://example.com/
-// @version      1.1.0
+// @version      1.2.0
 // @description  Pinterest のピンページで画像URLを取得して /describe link:形式 or URLのみをコピー
 // @match        https://jp.pinterest.com/pin/*
 // @match        https://www.pinterest.jp/pin/*
@@ -83,14 +83,35 @@
   }
 
   // --- コア処理 ---
+
+  // メイン画像っぽいものをがっつり絞り込む
   function getMainImageElement() {
-    // 固定クラス優先
-    let img = document.querySelector('img.iFOUS5');
+    // ① 一番信用できる：closeup メイン画像
+    let img = document.querySelector('img[elementtiming^="closeup-image-main"]');
     if (img) return img;
 
-    // 保険：メインっぽい画像
-    img = document.querySelector('img[srcset][loading][fetchpriority="high"]');
+    // ② ユーザーが見つけたクラス
+    img = document.querySelector('img.iFOUS5');
     if (img) return img;
+
+    // ③ pinimg.com の大きめ画像から一番「でかい」ものを選ぶ
+    const candidates = Array.from(document.querySelectorAll('img[src*="pinimg.com"]'))
+      .filter(el => {
+        const w = el.naturalWidth || el.width || 0;
+        const h = el.naturalHeight || el.height || 0;
+        return w >= 200 && h >= 200; // ロゴや小さなアイコンを除外
+      });
+
+    if (candidates.length > 0) {
+      candidates.sort((a, b) => {
+        const aw = a.naturalWidth || a.width || 0;
+        const ah = a.naturalHeight || a.height || 0;
+        const bw = b.naturalWidth || b.width || 0;
+        const bh = b.naturalHeight || b.height || 0;
+        return (bw * bh) - (aw * ah); // 面積でソート
+      });
+      return candidates[0];
+    }
 
     return null;
   }
